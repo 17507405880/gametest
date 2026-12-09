@@ -123,7 +123,6 @@
 gametest/
 ├── index.html             # 首页（GitHub Pages 默认入口，即简历）
 ├── resume.html            # 简历（HTML 版）
-├── 廖晓东-游戏策划简历.docx # 简历（Word 版，可直接投递）
 ├── game_demo.html         # Demo ① 方块冲刺（动作类）
 ├── game_demo_breakout.html # Demo ② 霓虹打砖块（物理类）
 ├── game_demo_2048.html    # Demo ③ 数字合成 2048（益智类）
