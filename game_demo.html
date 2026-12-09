@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>方块冲刺 BlockDash - 游戏策划Demo</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    color: #fff;
+    overflow: hidden;
+  }
+  h1 {
+    font-size: 2.2em;
+    margin-bottom: 10px;
+    background: linear-gradient(90deg, #e94560, #f39c12);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    text-shadow: none;
+    letter-spacing: 3px;
+  }
+  .subtitle {
+    font-size: 0.9em;
+    color: #aaa;
+    margin-bottom: 15px;
+  }
+  #gameCanvas {
+    border: 3px solid #e94560;
+    border-radius: 8px;
+    box-shadow: 0 0 30px rgba(233, 69, 96, 0.4);
+    background: #0a0a1a;
+  }
+  .info {
+    margin-top: 15px;
+    text-align: center;
+    font-size: 0.85em;
+    color: #ccc;
+    line-height: 1.8;
+  }
+  .info .key {
+    display: inline-block;
+    background: #e94560;
+    padding: 2px 8px;
+    border-radius: 4px;
+    margin: 0 3px;
+    font-weight: bold;
+  }
+  .design-note {
+    margin-top: 12px;
+    padding: 12px 18px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 8px;
+    font-size: 0.8em;
+    max-width: 620px;
+    color: #bbb;
+    text-align: left;
+    line-height: 1.6;
+    border-left: 3px solid #f39c12;
+  }
+  .design-note b { color: #f39c12; }
+</style>
+</head>
+<body>
+
+<h1>方块冲刺 BlockDash</h1>
+<p class="subtitle">—— 游戏策划Demo · 廖晓东 ——</p>
+<canvas id="gameCanvas" width="800" height="300"></canvas>
+
+<div class="info">
+  <span class="key">空格</span> / <span class="key">↑</span> / <span class="key">点击屏幕</span> 跳跃 &nbsp;·&nbsp;
+  <span class="key">↓</span> 下蹲 &nbsp;·&nbsp; <span class="key">R</span> 重开
+</div>
+
+<div class="design-note">
+  <b>【设计思路】</b><br>
+  1. <b>风格</b>：霓虹几何风，深色底+高饱和前景色，保证障碍物/主角识别度（对比度>4:1）<br>
+  2. <b>布局</b>：固定横版卷轴，UI信息（分数/速度）置于右上角不遮挡核心游玩区<br>
+  3. <b>重点信息</b>：实时分数随距离增长激励玩家；"Best"记录提供长期目标<br>
+  4. <b>操作提示</b>：失败后半秒弹出重开提示，按键同时具备键盘+触屏+鼠标（移动端友好）<br>
+  5. <b>难度曲线</b>：速度每100分+0.5，障碍间距自适应速度，让新手有容错空间、老手有挑战
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+let game = {
+  running: false,
+  over: false,
+  score: 0,
+  speed: 6,
+  baseSpeed: 6,
+  groundY: H - 40,
+  player: null,
+  obstacles: [],
+  clouds: [],
+  frame: 0,
+  best: parseInt(localStorage.getItem('blockdash_best') || '0')
+};
+
+function initPlayer() {
+  game.player = {
+    x: 80,
+    y: game.groundY - 36,
+    w: 28,
+    h: 36,
+    vy: 0,
+    jumping: false,
+    ducking: false,
+    duckTimer: 0,
+    legFrame: 0
+  };
+}
+
+function resetGame() {
+  game.over = false;
+  game.score = 0;
+  game.speed = game.baseSpeed;
+  game.obstacles = [];
+  game.frame = 0;
+  game.clouds = [
+    { x: 200, y: 40, w: 50, speed: 0.5 },
+    { x: 500, y: 70, w: 60, speed: 0.3 },
+    { x: 700, y: 30, w: 40, speed: 0.4 }
+  ];
+  initPlayer();
+  game.running = true;
+}
+
+function jump() {
+  if (!game.running) { resetGame(); return; }
+  if (game.over) { resetGame(); return; }
+  if (!game.player.jumping && !game.player.ducking) {
+    game.player.vy = -13;
+    game.player.jumping = true;
+  }
+}
+
+function duck(on) {
+  if (!game.running || game.over) return;
+  if (on && !game.player.jumping) {
+    game.player.ducking = true;
+    game.player.h = 20;
+    game.player.y = game.groundY - 20;
+  } else if (!on && game.player.ducking) {
+    game.player.ducking = false;
+    game.player.h = 36;
+    game.player.y = game.groundY - 36;
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'ArrowUp') { e.preventDefault(); jump(); }
+  else if (e.code === 'ArrowDown') { e.preventDefault(); duck(true); }
+  else if (e.code === 'KeyR') { resetGame(); }
+});
+document.addEventListener('keyup', e => {
+  if (e.code === 'ArrowDown') duck(false);
+});
+canvas.addEventListener('mousedown', jump);
+canvas.addEventListener('touchstart', e => { e.preventDefault(); jump(); }, { passive: false });
+
+function spawnObstacle() {
+  const type = Math.random();
+  let obs;
+  if (type < 0.65) {
+    obs = {
+      kind: 'block',
+      x: W,
+      y: game.groundY - 24,
+      w: 20 + Math.floor(Math.random() * 20),
+      h: 24 + Math.floor(Math.random() * 16)
+    };
+    obs.y = game.groundY - obs.h;
+  } else {
+    obs = {
+      kind: 'bird',
+      x: W,
+      y: game.groundY - 80 - Math.floor(Math.random() * 40),
+      w: 32,
+      h: 20,
+      flap: 0
+    };
+  }
+  game.obstacles.push(obs);
+}
+
+let lastSpawn = 0;
+function update() {
+  if (!game.running || game.over) return;
+
+  game.frame++;
+  game.score++;
+  game.speed = game.baseSpeed + Math.floor(game.score / 100) * 0.5;
+
+  game.player.vy += 0.6;
+  game.player.y += game.player.vy;
+  if (game.player.y >= game.groundY - game.player.h) {
+    game.player.y = game.groundY - game.player.h;
+    game.player.vy = 0;
+    game.player.jumping = false;
+  }
+  if (game.frame % 6 === 0) game.player.legFrame = 1 - game.player.legFrame;
+
+  lastSpawn++;
+  const spawnInterval = Math.max(50, 110 - game.speed * 3);
+  if (lastSpawn > spawnInterval + Math.random() * 40) {
+    spawnObstacle();
+    lastSpawn = 0;
+  }
+
+  game.obstacles.forEach(obs => {
+    obs.x -= game.speed;
+    if (obs.kind === 'bird') {
+      obs.flap++;
+    }
+  });
+  game.obstacles = game.obstacles.filter(obs => obs.x + obs.w > 0);
+
+  game.clouds.forEach(c => {
+    c.x -= c.speed;
+    if (c.x + c.w < 0) { c.x = W + Math.random() * 100; }
+  });
+
+  const p = game.player;
+  for (const obs of game.obstacles) {
+    let ox = obs.x, oy = obs.y, ow = obs.w, oh = obs.h;
+    if (ox < p.x + p.w - 4 && ox + ow > p.x + 4 &&
+        oy < p.y + p.h - 4 && oy + oh > p.y + 4) {
+      game.over = true;
+      game.running = false;
+      if (game.score > game.best) {
+        game.best = game.score;
+        localStorage.setItem('blockdash_best', game.best);
+      }
+      break;
+    }
+  }
+}
+
+function drawBackground() {
+  const grd = ctx.createLinearGradient(0, 0, 0, H);
+  grd.addColorStop(0, '#0a0a2a');
+  grd.addColorStop(0.7, '#1a1a3e');
+  grd.addColorStop(1, '#2a2a5e');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, W, H);
+
+  game.clouds.forEach(c => {
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(c.x, c.y, c.w, 8);
+    ctx.fillRect(c.x + 10, c.y - 6, c.w - 20, 6);
+  });
+
+  ctx.strokeStyle = '#3a3a6e';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, game.groundY);
+  ctx.lineTo(W, game.groundY);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(233, 69, 96, 0.15)';
+  for (let i = 0; i < 10; i++) {
+    const x = ((game.frame * game.speed + i * 100) % (W + 100)) - 50;
+    ctx.fillRect(x, game.groundY + 4, 40, 2);
+  }
+}
+
+function drawPlayer() {
+  const p = game.player;
+  ctx.save();
+
+  ctx.shadowColor = '#e94560';
+  ctx.shadowBlur = 15;
+
+  ctx.fillStyle = '#e94560';
+  ctx.fillRect(p.x, p.y, p.w, p.h);
+
+  ctx.fillStyle = '#fff';
+  const eyeY = p.y + 8;
+  ctx.fillRect(p.x + 16, eyeY, 5, 5);
+
+  if (p.legFrame === 0 && !p.jumping) {
+    ctx.fillStyle = '#f39c12';
+    ctx.fillRect(p.x + 2, p.y + p.h, 8, 4);
+    ctx.fillRect(p.x + 18, p.y + p.h, 8, 4);
+  } else {
+    ctx.fillStyle = '#f39c12';
+    ctx.fillRect(p.x + 6, p.y + p.h, 8, 4);
+    ctx.fillRect(p.x + 14, p.y + p.h, 8, 4);
+  }
+
+  ctx.restore();
+}
+
+function drawObstacles() {
+  game.obstacles.forEach(obs => {
+    ctx.save();
+    if (obs.kind === 'block') {
+      ctx.shadowColor = '#4ecdc4';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#4ecdc4';
+      ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+      ctx.fillStyle = '#2a9d8f';
+      ctx.fillRect(obs.x, obs.y, obs.w, 4);
+    } else {
+      ctx.shadowColor = '#ff6b6b';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#ff6b6b';
+      ctx.fillRect(obs.x, obs.y + 4, obs.w, 12);
+      const wingUp = Math.floor(obs.flap / 8) % 2 === 0;
+      if (wingUp) {
+        ctx.fillRect(obs.x + 6, obs.y - 4, 14, 8);
+      } else {
+        ctx.fillRect(obs.x + 6, obs.y + 16, 14, 8);
+      }
+    }
+    ctx.restore();
+  });
+}
+
+function drawUI() {
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 18px Segoe UI';
+  ctx.textAlign = 'right';
+  ctx.fillText('分数: ' + Math.floor(game.score / 10), W - 15, 30);
+  ctx.fillStyle = '#aaa';
+  ctx.font = '14px Segoe UI';
+  ctx.fillText('Best: ' + Math.floor(game.best / 10), W - 15, 52);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#f39c12';
+  ctx.font = 'bold 14px Segoe UI';
+  ctx.fillText('速度: ' + game.speed.toFixed(1), 15, 30);
+
+  if (!game.running && !game.over) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 36px Segoe UI';
+    ctx.fillText('方块冲刺', W / 2, H / 2 - 20);
+    ctx.font = '16px Segoe UI';
+    ctx.fillStyle = '#f39c12';
+    ctx.fillText('按 空格 / ↑ / 点击 开始', W / 2, H / 2 + 20);
+  }
+
+  if (game.over) {
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#e94560';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 42px Segoe UI';
+    ctx.fillText('游戏结束', W / 2, H / 2 - 20);
+    ctx.fillStyle = '#fff';
+    ctx.font = '18px Segoe UI';
+    ctx.fillText('本局分数: ' + Math.floor(game.score / 10) + '   |   最高: ' + Math.floor(game.best / 10), W / 2, H / 2 + 12);
+    ctx.fillStyle = '#f39c12';
+    ctx.font = '15px Segoe UI';
+    ctx.fillText('按 空格 / R / 点击 重新开始', W / 2, H / 2 + 42);
+  }
+}
+
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  drawBackground();
+  drawObstacles();
+  drawPlayer();
+  drawUI();
+}
+
+function loop() {
+  update();
+  render();
+  requestAnimationFrame(loop);
+}
+
+initPlayer();
+render();
+loop();
+</script>
+
+</body>
+</html>

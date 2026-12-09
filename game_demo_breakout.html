@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>霓虹打砖块 Breakout · 游戏策划Demo</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Microsoft YaHei', sans-serif;
+    color: #fff;
+    padding: 20px;
+  }
+  h1 {
+    font-size: 2em;
+    margin-bottom: 6px;
+    background: linear-gradient(90deg, #00f5ff, #ff00ff);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    letter-spacing: 2px;
+  }
+  .subtitle { font-size: 0.85em; color: #999; margin-bottom: 12px; }
+  #gameCanvas {
+    border: 2px solid #00f5ff;
+    border-radius: 6px;
+    box-shadow: 0 0 20px rgba(0, 245, 255, 0.3);
+    background: #0a0a1a;
+  }
+  .info { margin-top: 12px; font-size: 0.85em; color: #bbb; text-align: center; }
+  .info .key { background: #00f5ff; color: #000; padding: 2px 8px; border-radius: 4px; font-weight: bold; }
+</style>
+</head>
+<body>
+
+<h1>霓虹打砖块 Breakout</h1>
+<p class="subtitle">—— 游戏策划Demo · 物理反弹 / 道具系统 ——</p>
+<canvas id="gameCanvas" width="700" height="500"></canvas>
+
+<div class="info">
+  <span class="key">←</span> <span class="key">→</span> / 鼠标移动挡板 &nbsp;·&nbsp; <span class="key">空格</span> 发射球 &nbsp;·&nbsp; <span class="key">R</span> 重开
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+let game = {
+  ball: { x: W/2, y: H-50, dx: 0, dy: 0, speed: 5, radius: 8, launched: false },
+  paddle: { x: W/2 - 60, y: H - 20, w: 120, h: 10 },
+  bricks: [],
+  powerups: [],
+  score: 0,
+  lives: 3,
+  level: 1,
+  frame: 0,
+  running: true,
+  over: false
+};
+
+const COLORS = ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#ff6bd6'];
+
+function initBricks() {
+  game.bricks = [];
+  const rows = 5 + Math.min(game.level - 1, 3);
+  const cols = 10;
+  const brickW = (W - 40) / cols - 4;
+  const brickH = 20;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const hp = r < 2 ? 2 : 1;
+      game.bricks.push({
+        x: 20 + c * (brickW + 4),
+        y: 40 + r * (brickH + 4),
+        w: brickW, h: brickH,
+        hp: hp,
+        maxHp: hp,
+        color: COLORS[r % COLORS.length]
+      });
+    }
+  }
+}
+
+function launchBall() {
+  if (!game.ball.launched && game.running) {
+    const angle = (Math.random() * 60 - 30) * Math.PI / 180;
+    game.ball.dx = Math.sin(angle) * game.ball.speed;
+    game.ball.dy = -Math.cos(angle) * game.ball.speed;
+    game.ball.launched = true;
+  }
+}
+
+function dropPowerup(x, y) {
+  if (Math.random() < 0.2) {
+    const types = ['wide', 'multi', 'slow'];
+    game.powerups.push({
+      x, y, w: 24, h: 14,
+      type: types[Math.floor(Math.random() * types.length)],
+      speed: 2
+    });
+  }
+}
+
+function applyPowerup(type) {
+  if (type === 'wide') {
+    game.paddle.w = Math.min(game.paddle.w + 40, 220);
+  } else if (type === 'slow') {
+    game.ball.speed = Math.max(3, game.ball.speed - 0.5);
+    game.ball.dx *= 0.85; game.ball.dy *= 0.85;
+  } else if (type === 'multi') {
+    for (let i = -1; i <= 1; i += 2) {
+      game.powerups.push({
+        fake: true
+      });
+    }
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); launchBall(); }
+  if (e.code === 'KeyR') resetGame();
+});
+document.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  game.paddle.x = Math.max(0, Math.min(W - game.paddle.w, mx - game.paddle.w / 2));
+  if (!game.ball.launched) {
+    game.ball.x = mx;
+  }
+});
+canvas.addEventListener('click', launchBall);
+
+function resetGame() {
+  game.score = 0; game.lives = 3; game.level = 1;
+  game.powerups = [];
+  game.ball.launched = false;
+  game.ball.x = W/2; game.ball.y = H-50;
+  game.ball.dx = 0; game.ball.dy = 0;
+  game.ball.speed = 5;
+  game.paddle.w = 120;
+  game.over = false; game.running = true;
+  initBricks();
+}
+
+function update() {
+  if (!game.running || game.over) return;
+  game.frame++;
+
+  if (!game.ball.launched) {
+    game.ball.x = Math.max(game.ball.radius, Math.min(W - game.ball.radius, game.paddle.x + game.paddle.w/2));
+    game.ball.y = game.paddle.y - game.ball.radius;
+    return;
+  }
+
+  game.ball.x += game.ball.dx;
+  game.ball.y += game.ball.dy;
+
+  if (game.ball.x - game.ball.radius < 0 || game.ball.x + game.ball.radius > W) {
+    game.ball.dx = -game.ball.dx;
+    game.ball.x = Math.max(game.ball.radius, Math.min(W - game.ball.radius, game.ball.x));
+  }
+  if (game.ball.y - game.ball.radius < 0) {
+    game.ball.dy = -game.ball.dy;
+  }
+
+  if (game.ball.y + game.ball.radius > game.paddle.y &&
+      game.ball.y - game.ball.radius < game.paddle.y + game.paddle.h &&
+      game.ball.x > game.paddle.x && game.ball.x < game.paddle.x + game.paddle.w) {
+    const hit = (game.ball.x - game.paddle.x) / game.paddle.w;
+    const angle = (hit - 0.5) * Math.PI * 0.7;
+    const spd = Math.sqrt(game.ball.dx**2 + game.ball.dy**2);
+    game.ball.dx = Math.sin(angle) * spd;
+    game.ball.dy = -Math.abs(Math.cos(angle) * spd);
+    game.ball.y = game.paddle.y - game.ball.radius;
+  }
+
+  for (const b of game.bricks) {
+    if (game.ball.x + game.ball.radius > b.x && game.ball.x - game.ball.radius < b.x + b.w &&
+        game.ball.y + game.ball.radius > b.y && game.ball.y - game.ball.radius < b.y + b.h) {
+      game.ball.dy = -game.ball.dy;
+      b.hp--;
+      if (b.hp <= 0) {
+        game.score += b.maxHp * 10;
+        dropPowerup(b.x + b.w/2, b.y + b.h/2);
+      }
+      break;
+    }
+  }
+  game.bricks = game.bricks.filter(b => b.hp > 0);
+
+  if (game.ball.y > H + 20) {
+    game.lives--;
+    if (game.lives <= 0) {
+      game.over = true;
+    } else {
+      game.ball.launched = false;
+      game.ball.x = game.paddle.x + game.paddle.w/2;
+      game.ball.y = game.paddle.y - game.ball.radius;
+      game.ball.dx = 0; game.ball.dy = 0;
+      game.paddle.w = 120;
+    }
+  }
+
+  game.powerups.forEach(p => {
+    p.y += p.speed;
+  });
+  game.powerups = game.powerups.filter(p => {
+    if (p.y > H) return false;
+    if (p.x < game.paddle.x + game.paddle.w && p.x + p.w > game.paddle.x &&
+        p.y < game.paddle.y + game.paddle.h && p.y + p.h > game.paddle.y) {
+      applyPowerup(p.type);
+      game.score += 20;
+      return false;
+    }
+    return true;
+  });
+
+  if (game.bricks.length === 0) {
+    game.level++;
+    game.ball.speed = Math.min(9, game.ball.speed + 0.5);
+    game.powerups = [];
+    game.ball.launched = false;
+    game.ball.x = game.paddle.x + game.paddle.w/2;
+    game.ball.y = game.paddle.y - game.ball.radius;
+    initBricks();
+  }
+}
+
+function draw() {
+  ctx.fillStyle = '#0a0a1a';
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < 30; i++) {
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillRect((i * 7 + game.frame * 0.2) % W, (i * 13 + game.frame * 0.1) % H, 2, 2);
+  }
+
+  game.bricks.forEach(b => {
+    ctx.save();
+    ctx.shadowColor = b.color;
+    ctx.shadowBlur = 10;
+    ctx.globalAlpha = b.hp / b.maxHp;
+    ctx.fillStyle = b.color;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.restore();
+  });
+
+  ctx.save();
+  ctx.shadowColor = '#00f5ff';
+  ctx.shadowBlur = 15;
+  ctx.fillStyle = '#00f5ff';
+  ctx.fillRect(game.paddle.x, game.paddle.y, game.paddle.w, game.paddle.h);
+  ctx.restore();
+
+  ctx.save();
+  ctx.shadowColor = '#ff00ff';
+  ctx.shadowBlur = 20;
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(game.ball.x, game.ball.y, game.ball.radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  game.powerups.forEach(p => {
+    ctx.save();
+    const color = p.type === 'wide' ? '#00ff88' : p.type === 'slow' ? '#ffaa00' : '#ff00ff';
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = color;
+    ctx.fillRect(p.x - p.w/2, p.y - p.h/2, p.w, p.h);
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 10px Arial';
+    ctx.textAlign = 'center';
+    const label = p.type === 'wide' ? 'W' : p.type === 'slow' ? 'S' : 'M';
+    ctx.fillText(label, p.x, p.y + 3);
+    ctx.restore();
+  });
+
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 16px Segoe UI';
+  ctx.textAlign = 'left';
+  ctx.fillText('分数: ' + game.score, 15, 25);
+  ctx.textAlign = 'center';
+  ctx.fillText('第 ' + game.level + ' 关', W/2, 25);
+  ctx.textAlign = 'right';
+  let hearts = '❤'.repeat(game.lives);
+  ctx.fillStyle = '#ff6b6b';
+  ctx.fillText(hearts, W - 15, 25);
+
+  if (!game.ball.launched && !game.over) {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(0, H/2 - 30, W, 60);
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 18px Segoe UI';
+    ctx.fillText('按 空格 / 点击 发射', W/2, H/2);
+  }
+
+  if (game.over) {
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#ff6b6b';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 40px Segoe UI';
+    ctx.fillText('游戏结束', W/2, H/2 - 20);
+    ctx.fillStyle = '#fff';
+    ctx.font = '18px Segoe UI';
+    ctx.fillText('最终分数: ' + game.score + '  |  第 ' + game.level + ' 关', W/2, H/2 + 15);
+    ctx.fillStyle = '#00f5ff';
+    ctx.font = '15px Segoe UI';
+    ctx.fillText('按 R / 点击 重新开始', W/2, H/2 + 45);
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+resetGame();
+loop();
+</script>
+</body>
+</html>
